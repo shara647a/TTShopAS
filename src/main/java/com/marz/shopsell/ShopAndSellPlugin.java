@@ -20,7 +20,6 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.File;
-import java.io.IOException;
 import java.util.*;
 
 public class ShopAndSellPlugin extends JavaPlugin implements Listener {
@@ -36,7 +35,13 @@ public class ShopAndSellPlugin extends JavaPlugin implements Listener {
     private double startBalance;
     private int sellButtonSlot;
     private int confirmSellSlot;
+    private int sellAllSlot;
     private String msgNoSellable;
+
+    private double defaultMultiplier;
+    private double upgradeStep;
+    private double maxUpgrade;
+    private final Map<String, Double> rankMultipliers = new LinkedHashMap<>();
 
     private final Map<String, ShopCategory> categories = new LinkedHashMap<>();
     private final Map<Material, Double> sellPriceLookup = new HashMap<>();
@@ -47,7 +52,7 @@ public class ShopAndSellPlugin extends JavaPlugin implements Listener {
         saveDefaultConfig();
         loadShopConfig();
         Bukkit.getPluginManager().registerEvents(this, this);
-        getLogger().info("ShopAndSell 1.1.0 da khoi dong tren Paper 26.2!");
+        getLogger().info("ShopAndSell 1.2.0 da khoi dong tren Paper 26.2!");
     }
 
     @Override
@@ -65,9 +70,22 @@ public class ShopAndSellPlugin extends JavaPlugin implements Listener {
         mainTitle = shopConfig.getString("settings.main-title", "Cửa Hàng (SHOP)");
         sellTitle = shopConfig.getString("settings.sell-title", "ĐẶT VẬT PHẨM VÀO ĐÂY ĐỂ BÁN");
         startBalance = shopConfig.getDouble("settings.start-balance", 500.0);
-        sellButtonSlot = Math.max(0, Math.min(53, shopConfig.getInt("settings.sell-button-slot", 49)));
-        confirmSellSlot = Math.max(0, Math.min(53, shopConfig.getInt("settings.confirm-sell-slot", 53)));
+        sellButtonSlot = clampSlot(shopConfig.getInt("settings.sell-button-slot", 49));
+        confirmSellSlot = clampSlot(shopConfig.getInt("settings.confirm-sell-slot", 53));
+        sellAllSlot = clampSlot(shopConfig.getInt("settings.sell-all-slot", 45));
         msgNoSellable = shopConfig.getString("settings.msg-no-sellable", "Không có đồ bán được.");
+
+        defaultMultiplier = shopConfig.getDouble("multiplier.default", 1.0);
+        upgradeStep = Math.max(0.0, shopConfig.getDouble("multiplier.upgrade-step", 0.05));
+        maxUpgrade = Math.max(0.0, shopConfig.getDouble("multiplier.max-upgrade", 2.0));
+
+        rankMultipliers.clear();
+        ConfigurationSection rankSec = shopConfig.getConfigurationSection("multiplier.ranks");
+        if (rankSec != null) {
+            for (String key : rankSec.getKeys(false)) {
+                rankMultipliers.put(key.toLowerCase(Locale.ROOT), rankSec.getDouble(key, 1.0));
+            }
+        }
 
         categories.clear();
         sellPriceLookup.clear();
@@ -79,7 +97,7 @@ public class ShopAndSellPlugin extends JavaPlugin implements Listener {
             ConfigurationSection sec = catSection.getConfigurationSection(catId);
             if (sec == null) continue;
 
-            int slot = Math.max(0, Math.min(53, sec.getInt("slot", 10)));
+            int slot = clampSlot(sec.getInt("slot", 10));
             Material icon = Material.matchMaterial(sec.getString("icon", "CHEST"));
             if (icon == null || icon == Material.AIR) icon = Material.CHEST;
             String name = sec.getString("name", catId);
@@ -92,7 +110,7 @@ public class ShopAndSellPlugin extends JavaPlugin implements Listener {
                     ConfigurationSection iSec = itemSection.getConfigurationSection(itemId);
                     if (iSec == null) continue;
 
-                    int iSlot = Math.max(0, Math.min(53, iSec.getInt("slot", 10)));
+                    int iSlot = clampSlot(iSec.getInt("slot", 10));
                     Material mat = Material.matchMaterial(iSec.getString("material", "STONE"));
                     if (mat == null || mat == Material.AIR) continue;
 
@@ -110,6 +128,10 @@ public class ShopAndSellPlugin extends JavaPlugin implements Listener {
         }
     }
 
+    private int clampSlot(int slot) {
+        return Math.max(0, Math.min(53, slot));
+    }
+
     private double getBalance(UUID uuid) {
         FileConfiguration cfg = getConfig();
         String path = "balances." + uuid;
@@ -123,6 +145,28 @@ public class ShopAndSellPlugin extends JavaPlugin implements Listener {
     private void setBalance(UUID uuid, double amount) {
         getConfig().set("balances." + uuid, Math.max(0.0, amount));
         saveConfig();
+    }
+
+    private double getPlayerUpgradeBonus(UUID uuid) {
+        return Math.min(maxUpgrade, getConfig().getDouble("upgrades." + uuid, 0.0));
+    }
+
+    private void addPlayerUpgradeBonus(UUID uuid, int soldCount) {
+        if (upgradeStep <= 0 || soldCount <= 0) return;
+        double current = getPlayerUpgradeBonus(uuid);
+        double next = Math.min(maxUpgrade, current + upgradeStep);
+        getConfig().set("upgrades." + uuid, Math.round(next * 100.0) / 100.0);
+        saveConfig();
+    }
+
+    private double getEffectiveMultiplier(Player player) {
+        double base = defaultMultiplier;
+        for (Map.Entry<String, Double> entry : rankMultipliers.entrySet()) {
+            if (player.hasPermission("shopandsell.multiplier." + entry.getKey())) {
+                base = Math.max(base, entry.getValue());
+            }
+        }
+        return Math.round((base + getPlayerUpgradeBonus(player.getUniqueId())) * 100.0) / 100.0;
     }
 
     private void openMainShop(Player player) {
@@ -141,12 +185,14 @@ public class ShopAndSellPlugin extends JavaPlugin implements Listener {
             inv.setItem(cat.slot(), icon);
         }
 
+        double mult = getEffectiveMultiplier(player);
         ItemStack sellBtn = new ItemStack(Material.EMERALD_BLOCK, 1);
         ItemMeta sellMeta = sellBtn.getItemMeta();
         sellMeta.displayName(Component.text("MỞ MENU BÁN (/SELL)", NamedTextColor.GREEN));
         sellMeta.lore(List.of(
-                Component.text("Số dư hiện tại: " + getBalance(player.getUniqueId()) + "$", NamedTextColor.YELLOW),
-                Component.text("Nhấp để mở rương bán đồ", NamedTextColor.GRAY)
+                Component.text("HỆ SỐ RANK/BOOSTER: x" + mult, NamedTextColor.AQUA),
+                Component.text("Số dư: " + getBalance(player.getUniqueId()) + "$", NamedTextColor.YELLOW),
+                Component.text("- NHẤP ĐỂ MỞ RƯƠNG BÁN 54 Ô", NamedTextColor.GRAY)
         ));
         sellBtn.setItemMeta(sellMeta);
         inv.setItem(sellButtonSlot, sellBtn);
@@ -157,6 +203,7 @@ public class ShopAndSellPlugin extends JavaPlugin implements Listener {
     private void openCategoryShop(Player player, ShopCategory category) {
         String title = "Shop - " + category.name();
         Inventory inv = Bukkit.createInventory(player, 54, Component.text(title, NamedTextColor.GOLD));
+        double mult = getEffectiveMultiplier(player);
 
         for (ShopItem shopItem : category.items()) {
             ItemStack stack = new ItemStack(shopItem.material(), 1);
@@ -168,7 +215,8 @@ public class ShopAndSellPlugin extends JavaPlugin implements Listener {
                 lore.add(Component.text("Chuột trái: Không bán mua", NamedTextColor.RED));
             }
             if (shopItem.sellPrice() >= 0) {
-                lore.add(Component.text("Chuột phải: Bán 1 (" + shopItem.sellPrice() + "$)", NamedTextColor.GOLD));
+                double finalSell = Math.round(shopItem.sellPrice() * mult * 100.0) / 100.0;
+                lore.add(Component.text("Chuột phải: Bán 1 (" + finalSell + "$ | x" + mult + ")", NamedTextColor.GOLD));
             } else {
                 lore.add(Component.text("Chuột phải: Không thu mua", NamedTextColor.RED));
             }
@@ -188,13 +236,24 @@ public class ShopAndSellPlugin extends JavaPlugin implements Listener {
 
     private void openSellGui(Player player) {
         Inventory inv = Bukkit.createInventory(player, 54, Component.text(sellTitle, NamedTextColor.DARK_AQUA));
+        double mult = getEffectiveMultiplier(player);
+
+        ItemStack sellAllBtn = new ItemStack(Material.GOLD_INGOT, 1);
+        ItemMeta sellAllMeta = sellAllBtn.getItemMeta();
+        sellAllMeta.displayName(Component.text("BÁN TẤT CẢ TÚI ĐỒ", NamedTextColor.GOLD));
+        sellAllMeta.lore(List.of(
+                Component.text("Hệ số hiện tại: x" + mult, NamedTextColor.AQUA),
+                Component.text("Nhấp để bán toàn bộ đồ có giá trong túi", NamedTextColor.GRAY)
+        ));
+        sellAllBtn.setItemMeta(sellAllMeta);
+        inv.setItem(sellAllSlot, sellAllBtn);
 
         ItemStack confirm = new ItemStack(Material.LIME_STAINED_GLASS_PANE, 1);
         ItemMeta meta = confirm.getItemMeta();
         meta.displayName(Component.text("XÁC NHẬN BÁN ĐỒ", NamedTextColor.GREEN));
         meta.lore(List.of(
-                Component.text("Bỏ vật phẩm vào các ô trống", NamedTextColor.GRAY),
-                Component.text("Nhấp vào đây để bán", NamedTextColor.YELLOW)
+                Component.text("Hệ số hiện tại: x" + mult, NamedTextColor.AQUA),
+                Component.text("Bỏ vật phẩm vào ô trống rồi bấm", NamedTextColor.GRAY)
         ));
         confirm.setItemMeta(meta);
         inv.setItem(confirmSellSlot, confirm);
@@ -203,29 +262,51 @@ public class ShopAndSellPlugin extends JavaPlugin implements Listener {
         player.openInventory(inv);
     }
 
-    private void processSellInventory(Player player, Inventory inv, boolean closeAfter) {
-        double totalEarned = 0.0;
+    private void sellFromGui(Player player, Inventory inv, boolean closeAfter) {
+        double rawTotal = 0.0;
         int totalSoldItems = 0;
 
         for (int i = 0; i < inv.getSize(); i++) {
-            if (i == confirmSellSlot) continue;
+            if (i == confirmSellSlot || i == sellAllSlot) continue;
             ItemStack item = inv.getItem(i);
             if (item == null || item.getType() == Material.AIR) continue;
 
             Double unitPrice = sellPriceLookup.get(item.getType());
             if (unitPrice != null && unitPrice > 0) {
-                totalEarned += unitPrice * item.getAmount();
+                rawTotal += unitPrice * item.getAmount();
                 totalSoldItems += item.getAmount();
                 inv.setItem(i, null);
             } else {
-                Map<Integer, ItemStack> leftover = player.getInventory().addItem(item.clone());
-                for (ItemStack drop : leftover.values()) {
-                    player.getWorld().dropItemNaturally(player.getLocation(), drop);
-                }
+                returnItemToPlayer(player, item);
                 inv.setItem(i, null);
             }
         }
 
+        finishSale(player, rawTotal, totalSoldItems, closeAfter);
+    }
+
+    private void sellAllInventory(Player player, boolean closeAfter) {
+        double rawTotal = 0.0;
+        int totalSoldItems = 0;
+
+        ItemStack[] contents = player.getInventory().getStorageContents();
+        for (int i = 0; i < contents.length; i++) {
+            ItemStack item = contents[i];
+            if (item == null || item.getType() == Material.AIR) continue;
+
+            Double unitPrice = sellPriceLookup.get(item.getType());
+            if (unitPrice != null && unitPrice > 0) {
+                rawTotal += unitPrice * item.getAmount();
+                totalSoldItems += item.getAmount();
+                contents[i] = null;
+            }
+        }
+        player.getInventory().setStorageContents(contents);
+
+        finishSale(player, rawTotal, totalSoldItems, closeAfter);
+    }
+
+    private void finishSale(Player player, double rawTotal, int totalSoldItems, boolean closeAfter) {
         if (totalSoldItems <= 0) {
             player.sendMessage(Component.text(msgNoSellable, NamedTextColor.RED));
             if (closeAfter) {
@@ -235,13 +316,28 @@ public class ShopAndSellPlugin extends JavaPlugin implements Listener {
             return;
         }
 
+        double mult = getEffectiveMultiplier(player);
+        double earned = Math.round(rawTotal * mult * 100.0) / 100.0;
+
         UUID uuid = player.getUniqueId();
-        setBalance(uuid, getBalance(uuid) + totalEarned);
-        player.sendMessage(Component.text("Đã bán " + totalSoldItems + " vật phẩm, nhận " + totalEarned + "$!", NamedTextColor.GOLD));
+        setBalance(uuid, getBalance(uuid) + earned);
+        addPlayerUpgradeBonus(uuid, totalSoldItems);
+
+        player.sendMessage(Component.text(
+                "Đã bán " + totalSoldItems + " vật phẩm (x" + mult + "), nhận " + earned + "$!",
+                NamedTextColor.GOLD
+        ));
 
         if (closeAfter) {
             sellingPlayers.remove(player.getUniqueId());
             player.closeInventory();
+        }
+    }
+
+    private void returnItemToPlayer(Player player, ItemStack item) {
+        Map<Integer, ItemStack> leftover = player.getInventory().addItem(item.clone());
+        for (ItemStack drop : leftover.values()) {
+            player.getWorld().dropItemNaturally(player.getLocation(), drop);
         }
     }
 
@@ -296,6 +392,7 @@ public class ShopAndSellPlugin extends JavaPlugin implements Listener {
 
             UUID uuid = player.getUniqueId();
             double balance = getBalance(uuid);
+            double mult = getEffectiveMultiplier(player);
 
             if (event.isLeftClick()) {
                 if (matchedItem.buyPrice() < 0) {
@@ -319,18 +416,24 @@ public class ShopAndSellPlugin extends JavaPlugin implements Listener {
                     player.sendMessage(Component.text("Bạn không có vật phẩm này trong túi để bán!", NamedTextColor.RED));
                     return;
                 }
+                double finalSell = Math.round(matchedItem.sellPrice() * mult * 100.0) / 100.0;
                 player.getInventory().removeItem(target);
-                setBalance(uuid, balance + matchedItem.sellPrice());
-                player.sendMessage(Component.text("Đã bán 1 " + matchedItem.material().name() + " (+" + matchedItem.sellPrice() + "$)", NamedTextColor.GOLD));
+                setBalance(uuid, balance + finalSell);
+                player.sendMessage(Component.text("Đã bán 1 " + matchedItem.material().name() + " (+" + finalSell + "$ | x" + mult + ")", NamedTextColor.GOLD));
             }
             return;
         }
 
         if (viewTitle.equals(sellTitle)) {
-            if (event.getClickedInventory() != null && event.getClickedInventory().equals(event.getView().getTopInventory())
-                    && event.getSlot() == confirmSellSlot) {
-                event.setCancelled(true);
-                processSellInventory(player, event.getView().getTopInventory(), true);
+            if (event.getClickedInventory() != null && event.getClickedInventory().equals(event.getView().getTopInventory())) {
+                int slot = event.getSlot();
+                if (slot == confirmSellSlot) {
+                    event.setCancelled(true);
+                    sellFromGui(player, event.getView().getTopInventory(), true);
+                } else if (slot == sellAllSlot) {
+                    event.setCancelled(true);
+                    sellAllInventory(player, true);
+                }
             }
         }
     }
@@ -342,13 +445,10 @@ public class ShopAndSellPlugin extends JavaPlugin implements Listener {
 
         Inventory top = event.getInventory();
         for (int i = 0; i < top.getSize(); i++) {
-            if (i == confirmSellSlot) continue;
+            if (i == confirmSellSlot || i == sellAllSlot) continue;
             ItemStack item = top.getItem(i);
             if (item != null && item.getType() != Material.AIR) {
-                Map<Integer, ItemStack> leftover = player.getInventory().addItem(item.clone());
-                for (ItemStack drop : leftover.values()) {
-                    player.getWorld().dropItemNaturally(player.getLocation(), drop);
-                }
+                returnItemToPlayer(player, item);
             }
         }
     }
@@ -376,6 +476,10 @@ public class ShopAndSellPlugin extends JavaPlugin implements Listener {
         if (command.getName().equalsIgnoreCase("sell")) {
             if (!(sender instanceof Player player)) {
                 sender.sendMessage("Lệnh này chỉ dành cho người chơi.");
+                return true;
+            }
+            if (args.length > 0 && args[0].equalsIgnoreCase("all")) {
+                sellAllInventory(player, false);
                 return true;
             }
             openSellGui(player);
