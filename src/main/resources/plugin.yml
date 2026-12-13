@@ -1,11 +1,11 @@
 name: ShopAndSell
 main: com.marz.shopsell.ShopAndSellPlugin
-version: 1.0.0
+version: 1.1.0
 api-version: '26.2'
 commands:
   shop:
-    description: Mo giao dien cua hang mua va ban
-    usage: /shop
+    description: Mo cua hang tuy chinh va menu ban do
+    usage: /shop [reload]
   sell:
-    description: Ban vat pham dang cam tren tay
+    description: Mo ruong dat vat pham de ban
     usage: /sell
