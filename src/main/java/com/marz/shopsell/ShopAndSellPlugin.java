@@ -6,36 +6,48 @@ import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
+import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.FileConfiguration;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.plugin.java.JavaPlugin;
 
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
+import java.io.File;
+import java.io.IOException;
+import java.util.*;
 
 public class ShopAndSellPlugin extends JavaPlugin implements Listener {
 
-    private static final Component SHOP_TITLE = Component.text("Cua Hang & Sell", NamedTextColor.DARK_GREEN);
+    private record ShopItem(String id, int slot, Material material, double buyPrice, double sellPrice) {}
+    private record ShopCategory(String id, int slot, Material icon, String name, List<String> lore, List<ShopItem> items) {}
 
-    // Bang gia mau: Material -> [Gia mua, Gia ban]
-    private final Map<Material, double[]> priceTable = Map.of(
-            Material.DIAMOND, new double[]{100.0, 60.0},
-            Material.IRON_INGOT, new double[]{20.0, 12.0},
-            Material.COOKED_BEEF, new double[]{10.0, 5.0}
-    );
+    private File shopFile;
+    private FileConfiguration shopConfig;
+
+    private String mainTitle;
+    private String sellTitle;
+    private double startBalance;
+    private int sellButtonSlot;
+    private int confirmSellSlot;
+    private String msgNoSellable;
+
+    private final Map<String, ShopCategory> categories = new LinkedHashMap<>();
+    private final Map<Material, Double> sellPriceLookup = new HashMap<>();
+    private final Set<UUID> sellingPlayers = new HashSet<>();
 
     @Override
     public void onEnable() {
         saveDefaultConfig();
+        loadShopConfig();
         Bukkit.getPluginManager().registerEvents(this, this);
-        getLogger().info("ShopAndSell da bat thanh cong tren Paper 26.2!");
+        getLogger().info("ShopAndSell 1.1.0 da khoi dong tren Paper 26.2!");
     }
 
     @Override
@@ -43,13 +55,69 @@ public class ShopAndSellPlugin extends JavaPlugin implements Listener {
         saveConfig();
     }
 
+    private void loadShopConfig() {
+        shopFile = new File(getDataFolder(), "shop.yml");
+        if (!shopFile.exists()) {
+            saveResource("shop.yml", false);
+        }
+        shopConfig = YamlConfiguration.loadConfiguration(shopFile);
+
+        mainTitle = shopConfig.getString("settings.main-title", "Cửa Hàng (SHOP)");
+        sellTitle = shopConfig.getString("settings.sell-title", "ĐẶT VẬT PHẨM VÀO ĐÂY ĐỂ BÁN");
+        startBalance = shopConfig.getDouble("settings.start-balance", 500.0);
+        sellButtonSlot = Math.max(0, Math.min(53, shopConfig.getInt("settings.sell-button-slot", 49)));
+        confirmSellSlot = Math.max(0, Math.min(53, shopConfig.getInt("settings.confirm-sell-slot", 53)));
+        msgNoSellable = shopConfig.getString("settings.msg-no-sellable", "Không có đồ bán được.");
+
+        categories.clear();
+        sellPriceLookup.clear();
+
+        ConfigurationSection catSection = shopConfig.getConfigurationSection("categories");
+        if (catSection == null) return;
+
+        for (String catId : catSection.getKeys(false)) {
+            ConfigurationSection sec = catSection.getConfigurationSection(catId);
+            if (sec == null) continue;
+
+            int slot = Math.max(0, Math.min(53, sec.getInt("slot", 10)));
+            Material icon = Material.matchMaterial(sec.getString("icon", "CHEST"));
+            if (icon == null || icon == Material.AIR) icon = Material.CHEST;
+            String name = sec.getString("name", catId);
+            List<String> lore = sec.getStringList("lore");
+
+            List<ShopItem> items = new ArrayList<>();
+            ConfigurationSection itemSection = sec.getConfigurationSection("items");
+            if (itemSection != null) {
+                for (String itemId : itemSection.getKeys(false)) {
+                    ConfigurationSection iSec = itemSection.getConfigurationSection(itemId);
+                    if (iSec == null) continue;
+
+                    int iSlot = Math.max(0, Math.min(53, iSec.getInt("slot", 10)));
+                    Material mat = Material.matchMaterial(iSec.getString("material", "STONE"));
+                    if (mat == null || mat == Material.AIR) continue;
+
+                    double buy = iSec.getDouble("buy", -1.0);
+                    double sell = iSec.getDouble("sell", -1.0);
+
+                    items.add(new ShopItem(itemId, iSlot, mat, buy, sell));
+                    if (sell > 0) {
+                        sellPriceLookup.put(mat, sell);
+                    }
+                }
+            }
+
+            categories.put(catId, new ShopCategory(catId, slot, icon, name, lore, items));
+        }
+    }
+
     private double getBalance(UUID uuid) {
         FileConfiguration cfg = getConfig();
-        if (!cfg.contains("balances." + uuid)) {
-            cfg.set("balances." + uuid, 500.0);
+        String path = "balances." + uuid;
+        if (!cfg.contains(path)) {
+            cfg.set(path, startBalance);
             saveConfig();
         }
-        return cfg.getDouble("balances." + uuid);
+        return cfg.getDouble(path);
     }
 
     private void setBalance(UUID uuid, double amount) {
@@ -57,102 +125,260 @@ public class ShopAndSellPlugin extends JavaPlugin implements Listener {
         saveConfig();
     }
 
-    private void openShop(Player player) {
-        Inventory inv = Bukkit.createInventory(player, 27, SHOP_TITLE);
-        int slot = 10;
+    private void openMainShop(Player player) {
+        Inventory inv = Bukkit.createInventory(player, 54, Component.text(mainTitle, NamedTextColor.DARK_GREEN));
 
-        for (Map.Entry<Material, double[]> entry : priceTable.entrySet()) {
-            Material mat = entry.getKey();
-            double buyPrice = entry.getValue()[0];
-            double sellPrice = entry.getValue()[1];
-
-            ItemStack item = new ItemStack(mat, 1);
-            ItemMeta meta = item.getItemMeta();
-            meta.lore(List.of(
-                    Component.text("Chuot trai: Mua (" + buyPrice + "$)", NamedTextColor.GREEN),
-                    Component.text("Chuot phai: Ban (" + sellPrice + "$)", NamedTextColor.GOLD)
-            ));
-            item.setItemMeta(meta);
-            inv.setItem(slot, item);
-            slot += 2;
+        for (ShopCategory cat : categories.values()) {
+            ItemStack icon = new ItemStack(cat.icon(), 1);
+            ItemMeta meta = icon.getItemMeta();
+            meta.displayName(Component.text(cat.name(), NamedTextColor.GOLD));
+            List<Component> loreLines = new ArrayList<>();
+            for (String line : cat.lore()) {
+                loreLines.add(Component.text(line, NamedTextColor.GRAY));
+            }
+            meta.lore(loreLines);
+            icon.setItemMeta(meta);
+            inv.setItem(cat.slot(), icon);
         }
+
+        ItemStack sellBtn = new ItemStack(Material.EMERALD_BLOCK, 1);
+        ItemMeta sellMeta = sellBtn.getItemMeta();
+        sellMeta.displayName(Component.text("MỞ MENU BÁN (/SELL)", NamedTextColor.GREEN));
+        sellMeta.lore(List.of(
+                Component.text("Số dư hiện tại: " + getBalance(player.getUniqueId()) + "$", NamedTextColor.YELLOW),
+                Component.text("Nhấp để mở rương bán đồ", NamedTextColor.GRAY)
+        ));
+        sellBtn.setItemMeta(sellMeta);
+        inv.setItem(sellButtonSlot, sellBtn);
 
         player.openInventory(inv);
     }
 
-    @EventHandler
-    public void onShopClick(InventoryClickEvent event) {
-        if (!event.getView().title().equals(SHOP_TITLE)) {
-            return;
-        }
-        event.setCancelled(true);
+    private void openCategoryShop(Player player, ShopCategory category) {
+        String title = "Shop - " + category.name();
+        Inventory inv = Bukkit.createInventory(player, 54, Component.text(title, NamedTextColor.GOLD));
 
-        if (!(event.getWhoClicked() instanceof Player player)) {
-            return;
-        }
-        ItemStack clicked = event.getCurrentItem();
-        if (clicked == null || clicked.getType() == Material.AIR) {
-            return;
+        for (ShopItem shopItem : category.items()) {
+            ItemStack stack = new ItemStack(shopItem.material(), 1);
+            ItemMeta meta = stack.getItemMeta();
+            List<Component> lore = new ArrayList<>();
+            if (shopItem.buyPrice() >= 0) {
+                lore.add(Component.text("Chuột trái: Mua (" + shopItem.buyPrice() + "$)", NamedTextColor.GREEN));
+            } else {
+                lore.add(Component.text("Chuột trái: Không bán mua", NamedTextColor.RED));
+            }
+            if (shopItem.sellPrice() >= 0) {
+                lore.add(Component.text("Chuột phải: Bán 1 (" + shopItem.sellPrice() + "$)", NamedTextColor.GOLD));
+            } else {
+                lore.add(Component.text("Chuột phải: Không thu mua", NamedTextColor.RED));
+            }
+            meta.lore(lore);
+            stack.setItemMeta(meta);
+            inv.setItem(shopItem.slot(), stack);
         }
 
-        double[] prices = priceTable.get(clicked.getType());
-        if (prices == null) {
+        ItemStack back = new ItemStack(Material.BARRIER, 1);
+        ItemMeta backMeta = back.getItemMeta();
+        backMeta.displayName(Component.text("Quay lại Shop chính", NamedTextColor.RED));
+        back.setItemMeta(backMeta);
+        inv.setItem(49, back);
+
+        player.openInventory(inv);
+    }
+
+    private void openSellGui(Player player) {
+        Inventory inv = Bukkit.createInventory(player, 54, Component.text(sellTitle, NamedTextColor.DARK_AQUA));
+
+        ItemStack confirm = new ItemStack(Material.LIME_STAINED_GLASS_PANE, 1);
+        ItemMeta meta = confirm.getItemMeta();
+        meta.displayName(Component.text("XÁC NHẬN BÁN ĐỒ", NamedTextColor.GREEN));
+        meta.lore(List.of(
+                Component.text("Bỏ vật phẩm vào các ô trống", NamedTextColor.GRAY),
+                Component.text("Nhấp vào đây để bán", NamedTextColor.YELLOW)
+        ));
+        confirm.setItemMeta(meta);
+        inv.setItem(confirmSellSlot, confirm);
+
+        sellingPlayers.add(player.getUniqueId());
+        player.openInventory(inv);
+    }
+
+    private void processSellInventory(Player player, Inventory inv, boolean closeAfter) {
+        double totalEarned = 0.0;
+        int totalSoldItems = 0;
+
+        for (int i = 0; i < inv.getSize(); i++) {
+            if (i == confirmSellSlot) continue;
+            ItemStack item = inv.getItem(i);
+            if (item == null || item.getType() == Material.AIR) continue;
+
+            Double unitPrice = sellPriceLookup.get(item.getType());
+            if (unitPrice != null && unitPrice > 0) {
+                totalEarned += unitPrice * item.getAmount();
+                totalSoldItems += item.getAmount();
+                inv.setItem(i, null);
+            } else {
+                Map<Integer, ItemStack> leftover = player.getInventory().addItem(item.clone());
+                for (ItemStack drop : leftover.values()) {
+                    player.getWorld().dropItemNaturally(player.getLocation(), drop);
+                }
+                inv.setItem(i, null);
+            }
+        }
+
+        if (totalSoldItems <= 0) {
+            player.sendMessage(Component.text(msgNoSellable, NamedTextColor.RED));
+            if (closeAfter) {
+                sellingPlayers.remove(player.getUniqueId());
+                player.closeInventory();
+            }
             return;
         }
 
         UUID uuid = player.getUniqueId();
-        double balance = getBalance(uuid);
+        setBalance(uuid, getBalance(uuid) + totalEarned);
+        player.sendMessage(Component.text("Đã bán " + totalSoldItems + " vật phẩm, nhận " + totalEarned + "$!", NamedTextColor.GOLD));
 
-        if (event.isLeftClick()) {
-            double buyPrice = prices[0];
-            if (balance < buyPrice) {
-                player.sendMessage(Component.text("Ban khong du tien! So du: " + balance + "$", NamedTextColor.RED));
+        if (closeAfter) {
+            sellingPlayers.remove(player.getUniqueId());
+            player.closeInventory();
+        }
+    }
+
+    @EventHandler
+    public void onInventoryClick(InventoryClickEvent event) {
+        if (!(event.getWhoClicked() instanceof Player player)) return;
+
+        String viewTitle = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+                .serialize(event.getView().title());
+
+        if (viewTitle.equals(mainTitle)) {
+            event.setCancelled(true);
+            ItemStack clicked = event.getCurrentItem();
+            if (clicked == null || clicked.getType() == Material.AIR) return;
+
+            if (event.getRawSlot() == sellButtonSlot) {
+                openSellGui(player);
                 return;
             }
-            setBalance(uuid, balance - buyPrice);
-            player.getInventory().addItem(new ItemStack(clicked.getType(), 1));
-            player.sendMessage(Component.text("Da mua 1 " + clicked.getType().name() + " voi gia " + buyPrice + "$", NamedTextColor.GREEN));
-        } else if (event.isRightClick()) {
-            double sellPrice = prices[1];
-            ItemStack target = new ItemStack(clicked.getType(), 1);
-            if (!player.getInventory().containsAtLeast(target, 1)) {
-                player.sendMessage(Component.text("Ban khong co vat pham nay trong tui de ban!", NamedTextColor.RED));
+
+            for (ShopCategory cat : categories.values()) {
+                if (cat.slot() == event.getRawSlot()) {
+                    openCategoryShop(player, cat);
+                    return;
+                }
+            }
+            return;
+        }
+
+        if (viewTitle.startsWith("Shop - ")) {
+            event.setCancelled(true);
+            ItemStack clicked = event.getCurrentItem();
+            if (clicked == null || clicked.getType() == Material.AIR) return;
+
+            if (event.getRawSlot() == 49 && clicked.getType() == Material.BARRIER) {
+                openMainShop(player);
                 return;
             }
-            player.getInventory().removeItem(target);
-            setBalance(uuid, balance + sellPrice);
-            player.sendMessage(Component.text("Da ban 1 " + clicked.getType().name() + " nhan " + sellPrice + "$", NamedTextColor.GOLD));
+
+            String catName = viewTitle.substring("Shop - ".length());
+            ShopCategory matchedCat = categories.values().stream()
+                    .filter(c -> c.name().equals(catName))
+                    .findFirst()
+                    .orElse(null);
+            if (matchedCat == null) return;
+
+            ShopItem matchedItem = matchedCat.items().stream()
+                    .filter(it -> it.slot() == event.getRawSlot())
+                    .findFirst()
+                    .orElse(null);
+            if (matchedItem == null) return;
+
+            UUID uuid = player.getUniqueId();
+            double balance = getBalance(uuid);
+
+            if (event.isLeftClick()) {
+                if (matchedItem.buyPrice() < 0) {
+                    player.sendMessage(Component.text("Vật phẩm này không hỗ trợ mua!", NamedTextColor.RED));
+                    return;
+                }
+                if (balance < matchedItem.buyPrice()) {
+                    player.sendMessage(Component.text("Không đủ tiền! Số dư: " + balance + "$", NamedTextColor.RED));
+                    return;
+                }
+                setBalance(uuid, balance - matchedItem.buyPrice());
+                player.getInventory().addItem(new ItemStack(matchedItem.material(), 1));
+                player.sendMessage(Component.text("Đã mua 1 " + matchedItem.material().name() + " (-" + matchedItem.buyPrice() + "$)", NamedTextColor.GREEN));
+            } else if (event.isRightClick()) {
+                if (matchedItem.sellPrice() < 0) {
+                    player.sendMessage(Component.text("Vật phẩm này không hỗ trợ bán!", NamedTextColor.RED));
+                    return;
+                }
+                ItemStack target = new ItemStack(matchedItem.material(), 1);
+                if (!player.getInventory().containsAtLeast(target, 1)) {
+                    player.sendMessage(Component.text("Bạn không có vật phẩm này trong túi để bán!", NamedTextColor.RED));
+                    return;
+                }
+                player.getInventory().removeItem(target);
+                setBalance(uuid, balance + matchedItem.sellPrice());
+                player.sendMessage(Component.text("Đã bán 1 " + matchedItem.material().name() + " (+" + matchedItem.sellPrice() + "$)", NamedTextColor.GOLD));
+            }
+            return;
+        }
+
+        if (viewTitle.equals(sellTitle)) {
+            if (event.getClickedInventory() != null && event.getClickedInventory().equals(event.getView().getTopInventory())
+                    && event.getSlot() == confirmSellSlot) {
+                event.setCancelled(true);
+                processSellInventory(player, event.getView().getTopInventory(), true);
+            }
+        }
+    }
+
+    @EventHandler
+    public void onInventoryClose(InventoryCloseEvent event) {
+        if (!(event.getPlayer() instanceof Player player)) return;
+        if (!sellingPlayers.remove(player.getUniqueId())) return;
+
+        Inventory top = event.getInventory();
+        for (int i = 0; i < top.getSize(); i++) {
+            if (i == confirmSellSlot) continue;
+            ItemStack item = top.getItem(i);
+            if (item != null && item.getType() != Material.AIR) {
+                Map<Integer, ItemStack> leftover = player.getInventory().addItem(item.clone());
+                for (ItemStack drop : leftover.values()) {
+                    player.getWorld().dropItemNaturally(player.getLocation(), drop);
+                }
+            }
         }
     }
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-        if (!(sender instanceof Player player)) {
-            sender.sendMessage("Lenh nay chi danh cho nguoi choi.");
-            return true;
-        }
-
         if (command.getName().equalsIgnoreCase("shop")) {
-            openShop(player);
+            if (args.length > 0 && args[0].equalsIgnoreCase("reload")) {
+                if (!sender.isOp()) {
+                    sender.sendMessage("Bạn không có quyền dùng lệnh này.");
+                    return true;
+                }
+                loadShopConfig();
+                sender.sendMessage("Đã tải lại cấu hình shop.yml!");
+                return true;
+            }
+            if (!(sender instanceof Player player)) {
+                sender.sendMessage("Lệnh này chỉ dành cho người chơi.");
+                return true;
+            }
+            openMainShop(player);
             return true;
         }
 
         if (command.getName().equalsIgnoreCase("sell")) {
-            ItemStack hand = player.getInventory().getItemInMainHand();
-            if (hand.getType() == Material.AIR || hand.getAmount() <= 0) {
-                player.sendMessage(Component.text("Hay cam vat pham can ban tren tay phai!", NamedTextColor.RED));
+            if (!(sender instanceof Player player)) {
+                sender.sendMessage("Lệnh này chỉ dành cho người chơi.");
                 return true;
             }
-            double[] prices = priceTable.get(hand.getType());
-            if (prices == null) {
-                player.sendMessage(Component.text("Vat pham nay chua co gia ban trong shop!", NamedTextColor.RED));
-                return true;
-            }
-            int amount = hand.getAmount();
-            double total = prices[1] * amount;
-            player.getInventory().setItemInMainHand(new ItemStack(Material.AIR));
-            setBalance(player.getUniqueId(), getBalance(player.getUniqueId()) + total);
-            player.sendMessage(Component.text("Da ban " + amount + " " + hand.getType().name() + " duoc " + total + "$!", NamedTextColor.GOLD));
+            openSellGui(player);
             return true;
         }
 
