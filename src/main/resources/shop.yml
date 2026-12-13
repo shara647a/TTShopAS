@@ -9,7 +9,7 @@ settings:
 multiplier:
   default: 1.0
   items-per-step: 256
-  upgrade-step: 0.02
+  upgrade-step: 0.05
   max-upgrade: 0.50
   ranks:
     vip: 1.15
@@ -20,254 +20,88 @@ sell-groups:
   khoi:
     slot: 46
     icon: GRASS_BLOCK
-    name: "NHÓM KHỐI & BUILD"
+    name: "KHỐI"
   quang:
     slot: 47
     icon: RAW_GOLD
-    name: "NHÓM KHOÁNG SẢN"
-  nong-san:
+    name: "QUẶNG"
+  ca:
     slot: 48
-    icon: WHEAT
-    name: "NHÓM NÔNG SẢN & CÁ"
+    icon: COD
+    name: "CÁ"
 
-# Bảng giá sell toàn server: "gia | nhom" (nhóm: khoi, quang, nong-san)
+# Giá bán theo 1 đơn vị: "gia | nhom" (nhom: khoi, quang, ca)
 sell-prices:
-  # Nhóm Khối & Build
-  DIRT: "0.5 | khoi"
-  SAND: "1.0 | khoi"
-  GRAVEL: "1.0 | khoi"
-  COBBLESTONE: "1.0 | khoi"
-  COBBLED_DEEPSLATE: "1.0 | khoi"
-  DEEPSLATE: "1.5 | khoi"
-  STONE: "2.0 | khoi"
-  STONE_BRICKS: "2.5 | khoi"
-  NETHERRACK: "0.5 | khoi"
-  BASALT: "1.0 | khoi"
-  BLACKSTONE: "1.5 | khoi"
-  OAK_LOG: "3.0 | khoi"
-  SPRUCE_LOG: "3.0 | khoi"
-  BIRCH_LOG: "3.0 | khoi"
-  DARK_OAK_LOG: "3.0 | khoi"
-  GLASS: "2.0 | khoi"
-  QUARTZ_BLOCK: "9.0 | khoi"
-  WHITE_CONCRETE: "4.0 | khoi"
-  TERRACOTTA: "4.0 | khoi"
-  SEA_LANTERN: "30.0 | khoi"
-  BONE_BLOCK: "20.0 | khoi"
-  BONE_MEAL: "2.0 | khoi"
-
-  # Nhóm Khoáng Sản
-  RAW_COPPER: "3.0 | quang"
-  COPPER_INGOT: "4.0 | quang"
-  COAL: "4.0 | quang"
-  REDSTONE: "2.5 | quang"
-  LAPIS_LAZULI: "3.0 | quang"
-  QUARTZ: "4.0 | quang"
-  AMETHYST_SHARD: "5.0 | quang"
-  RAW_IRON: "7.0 | quang"
-  IRON_INGOT: "10.0 | quang"
-  RAW_GOLD: "11.0 | quang"
-  GOLD_INGOT: "15.0 | quang"
-  EMERALD: "20.0 | quang"
-  DIAMOND: "50.0 | quang"
-  NETHERITE_SCRAP: "200.0 | quang"
-
-  # Nhóm Nông Sản, Cá & Mob Drop
-  WHEAT: "2.0 | nong-san"
-  CARROT: "2.0 | nong-san"
-  POTATO: "2.0 | nong-san"
-  BEETROOT: "2.0 | nong-san"
-  SUGAR_CANE: "2.0 | nong-san"
-  MELON_SLICE: "1.0 | nong-san"
-  PUMPKIN: "3.0 | nong-san"
-  NETHER_WART: "3.0 | nong-san"
-  COCOA_BEANS: "2.0 | nong-san"
-  COOKED_BEEF: "6.0 | nong-san"
-  GOLDEN_APPLE: "100.0 | nong-san"
-  COD: "5.0 | nong-san"
-  SALMON: "7.0 | nong-san"
-  TROPICAL_FISH: "12.0 | nong-san"
-  PUFFERFISH: "10.0 | nong-san"
-  ROTTEN_FLESH: "1.0 | nong-san"
-  BONE: "4.0 | nong-san"
-  STRING: "3.0 | nong-san"
-  GUNPOWDER: "5.0 | nong-san"
-
-  # Công cụ & Tiện ích
-  EXPERIENCE_BOTTLE: "15.0 | quang"
-  ENDER_PEARL: "25.0 | quang"
-  IRON_AXE: "25.0 | quang"
-  DIAMOND_PICKAXE: "130.0 | quang"
+  DIRT: "0.50 | khoi"
+  COBBLESTONE: "1.00 | khoi"
+  STONE: "2.00 | khoi"
+  OAK_LOG: "3.00 | khoi"
+  BONE_BLOCK: "20.00 | khoi"
+  BONE_MEAL: "2.00 | khoi"
+  RAW_GOLD: "11.00 | quang"
+  GOLD_INGOT: "15.00 | quang"
+  IRON_INGOT: "10.00 | quang"
+  DIAMOND: "50.00 | quang"
+  COD: "5.00 | ca"
+  SALMON: "7.00 | ca"
+  TROPICAL_FISH: "12.00 | ca"
 
 categories:
-  khoi-xay-dung:
-    slot: 10
-    icon: BRICKS
-    name: "Khối Xây Dựng (Build)"
-    lore:
-      - "Các loại block trang trí & xây nhà"
-    items:
-      cobblestone:
-        slot: 10
-        material: COBBLESTONE
-        buy: 4.0
-        sell: 1.0
-      stone:
-        slot: 11
-        material: STONE
-        buy: 8.0
-        sell: 2.0
-      stone_bricks:
-        slot: 12
-        material: STONE_BRICKS
-        buy: 10.0
-        sell: 2.5
-      oak_log:
-        slot: 13
-        material: OAK_LOG
-        buy: 12.0
-        sell: 3.0
-      spruce_log:
-        slot: 14
-        material: SPRUCE_LOG
-        buy: 12.0
-        sell: 3.0
-      glass:
-        slot: 15
-        material: GLASS
-        buy: 10.0
-        sell: 2.0
-      quartz_block:
-        slot: 16
-        material: QUARTZ_BLOCK
-        buy: 36.0
-        sell: 9.0
-      white_concrete:
-        slot: 19
-        material: WHITE_CONCRETE
-        buy: 16.0
-        sell: 4.0
-      terracotta:
-        slot: 20
-        material: TERRACOTTA
-        buy: 16.0
-        sell: 4.0
-      sea_lantern:
-        slot: 21
-        material: SEA_LANTERN
-        buy: 120.0
-        sell: 30.0
-      bone_block:
-        slot: 22
-        material: BONE_BLOCK
-        buy: 90.0
-        sell: 20.0
-      bone_meal:
-        slot: 23
-        material: BONE_MEAL
-        buy: 12.0
-        sell: 2.0
-
-  khoang-san:
-    slot: 12
-    icon: DIAMOND
-    name: "Khoáng Sản"
-    lore:
-      - "Tài nguyên khai thác & rèn đúc"
-    items:
-      coal:
-        slot: 10
-        material: COAL
-        buy: 16.0
-        sell: 4.0
-      iron_ingot:
-        slot: 11
-        material: IRON_INGOT
-        buy: 40.0
-        sell: 10.0
-      gold_ingot:
-        slot: 12
-        material: GOLD_INGOT
-        buy: 60.0
-        sell: 15.0
-      emerald:
-        slot: 13
-        material: EMERALD
-        buy: 80.0
-        sell: 20.0
-      diamond:
-        slot: 14
-        material: DIAMOND
-        buy: 200.0
-        sell: 50.0
-      netherite_scrap:
-        slot: 15
-        material: NETHERITE_SCRAP
-        buy: 800.0
-        sell: 200.0
-
-  nong-san:
-    slot: 14
-    icon: WHEAT
-    name: "Nông Sản & Thực Phẩm"
-    lore:
-      - "Hạt giống, cây trồng & thức ăn"
-    items:
-      wheat:
-        slot: 10
-        material: WHEAT
-        buy: 10.0
-        sell: 2.0
-      carrot:
-        slot: 11
-        material: CARROT
-        buy: 8.0
-        sell: 2.0
-      potato:
-        slot: 12
-        material: POTATO
-        buy: 8.0
-        sell: 2.0
-      sugar_cane:
-        slot: 13
-        material: SUGAR_CANE
-        buy: 10.0
-        sell: 2.0
-      cooked_beef:
-        slot: 14
-        material: COOKED_BEEF
-        buy: 24.0
-        sell: 6.0
-      golden_apple:
-        slot: 15
-        material: GOLDEN_APPLE
-        buy: 500.0
-        sell: 100.0
-
   tien-ich:
-    slot: 16
+    slot: 10
     icon: BLAZE_POWDER
-    name: "Công Cụ & Tiện Ích"
+    name: "Tiện Ích"
     lore:
-      - "Trang bị & vật phẩm hỗ trợ phiêu lưu"
+      - "Nhấp để mở danh mục"
     items:
       exp_bottle:
         slot: 10
         material: EXPERIENCE_BOTTLE
-        buy: 80.0
+        buy: 100.0
         sell: 15.0
       ender_pearl:
         slot: 11
         material: ENDER_PEARL
         buy: 120.0
         sell: 25.0
-      iron_axe:
-        slot: 12
-        material: IRON_AXE
-        buy: 130.0
-        sell: 25.0
+
+  cong-cu:
+    slot: 12
+    icon: IRON_AXE
+    name: "Công Cụ"
+    lore:
+      - "Nhấp để mở danh mục"
+    items:
+      iron_pickaxe:
+        slot: 10
+        material: IRON_PICKAXE
+        buy: 140.0
+        sell: 30.0
       diamond_pickaxe:
-        slot: 13
+        slot: 11
         material: DIAMOND_PICKAXE
         buy: 650.0
         sell: 130.0
+
+  khoi-xay-dung:
+    slot: 14
+    icon: BRICKS
+    name: "Khối Xây Dựng"
+    lore:
+      - "Nhấp để mở danh mục"
+    items:
+      dirt:
+        slot: 10
+        material: DIRT
+        buy: 2.0
+        sell: 0.5
+      cobblestone:
+        slot: 11
+        material: COBBLESTONE
+        buy: 4.0
+        sell: 1.0
+      bone_block:
+        slot: 12
+        material: BONE_BLOCK
+        buy: 90.0
+        sell: 20.0
