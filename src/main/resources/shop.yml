@@ -1,0 +1,54 @@
+settings:
+  main-title: "Cửa Hàng (SHOP)"
+  sell-title: "ĐẶT VẬT PHẨM VÀO ĐÂY ĐỂ BÁN"
+  start-balance: 500.0
+  sell-button-slot: 49
+  confirm-sell-slot: 53
+  msg-no-sellable: "Không có đồ bán được."
+
+categories:
+  cong-cu:
+    slot: 10
+    icon: DIAMOND_PICKAXE
+    name: "Công Cụ & Khoáng Sản"
+    lore:
+      - "Nhấp để mở danh mục"
+    items:
+      diamond:
+        slot: 10
+        material: DIAMOND
+        buy: 100.0
+        sell: 60.0
+      iron_ingot:
+        slot: 12
+        material: IRON_INGOT
+        buy: 20.0
+        sell: 12.0
+      diamond_pickaxe:
+        slot: 14
+        material: DIAMOND_PICKAXE
+        buy: 250.0
+        sell: 120.0
+
+  nong-san:
+    slot: 12
+    icon: COOKED_BEEF
+    name: "Nông Sản & Thực Phẩm"
+    lore:
+      - "Mua bán thực phẩm & nông sản"
+    items:
+      cooked_beef:
+        slot: 10
+        material: COOKED_BEEF
+        buy: 12.0
+        sell: 6.0
+      wheat:
+        slot: 12
+        material: WHEAT
+        buy: 5.0
+        sell: 2.5
+      carrot:
+        slot: 14
+        material: CARROT
+        buy: 4.0
+        sell: 2.0
