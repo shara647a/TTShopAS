@@ -667,7 +667,12 @@ public class ShopAndSellPlugin extends JavaPlugin implements Listener {
     @EventHandler
     public void onInventoryClose(InventoryCloseEvent event) {
         if (!(event.getPlayer() instanceof Player player)) return;
-        openCategoryMap.remove(player.getUniqueId());
+
+        String closedTitle = PlainTextComponentSerializer.plainText().serialize(event.getView().title());
+        ShopCategory closedCategory = openCategoryMap.get(player.getUniqueId());
+        if (closedCategory != null && closedTitle.equals("Shop - " + closedCategory.name())) {
+            openCategoryMap.remove(player.getUniqueId());
+        }
 
         if (!sellingPlayers.remove(player.getUniqueId())) return;
 
