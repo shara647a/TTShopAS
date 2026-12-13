@@ -4,13 +4,23 @@ settings:
   start-balance: 500.0
   sell-button-slot: 49
   confirm-sell-slot: 53
+  sell-all-slot: 45
   msg-no-sellable: "Không có đồ bán được."
+
+multiplier:
+  default: 1.0
+  upgrade-step: 0.05
+  max-upgrade: 2.0
+  # Quyền tương ứng: shopandsell.multiplier.<ten_rank> (vd: shopandsell.multiplier.vip)
+  ranks:
+    vip: 1.25
+    mvp: 1.5
 
 categories:
   cong-cu:
     slot: 10
     icon: DIAMOND_PICKAXE
-    name: "Công Cụ & Khoáng Sản"
+    name: "Công Cụ Custom"
     lore:
       - "Nhấp để mở danh mục"
     items:
