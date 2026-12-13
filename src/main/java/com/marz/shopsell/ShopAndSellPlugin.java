@@ -6,6 +6,7 @@ import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.milkbowl.vault.economy.Economy;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.ConfigurationSection;
@@ -18,15 +19,18 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.RegisteredServiceProvider;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.File;
 import java.text.DecimalFormat;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -43,9 +47,11 @@ public class ShopAndSellPlugin extends JavaPlugin implements Listener {
     private record SellGroupDef(String id, int slot, Material icon, String name) {}
     private record SellEntry(double unitPrice, String groupId) {}
 
-    private static final DecimalFormat MONEY_FMT = new DecimalFormat("#,##0.##");
+    private static final DecimalFormat MONEY_FMT = new DecimalFormat("0.##");
+    private static final DecimalFormat BAL_FMT = new DecimalFormat("#,##0.##");
 
     private Economy economy;
+    private NamespacedKey priceLoreKey;
 
     private File shopFile;
     private FileConfiguration shopConfig;
@@ -72,26 +78,30 @@ public class ShopAndSellPlugin extends JavaPlugin implements Listener {
 
     @Override
     public void onEnable() {
+        this.priceLoreKey = new NamespacedKey(this, "live_price_lines");
         saveDefaultConfig();
         setupEconomy();
         loadShopConfig();
         Bukkit.getPluginManager().registerEvents(this, this);
-        getLogger().info("ShopAndSell da khoi dong thanh cong!");
+        getLogger().info("ShopAndSell da bat thanh cong!");
     }
 
     @Override
     public void onDisable() {
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            cleanPlayerInventoryLore(p);
+        }
         saveConfig();
     }
 
     private void setupEconomy() {
         if (getServer().getPluginManager().getPlugin("Vault") == null) {
-            getLogger().warning("Khong tim thay Vault! Dang dung so du du phong trong config.yml.");
+            getLogger().warning("Khong tim thay Vault! Dang dung so du noi bo.");
             return;
         }
         RegisteredServiceProvider<Economy> rsp = getServer().getServicesManager().getRegistration(Economy.class);
         if (rsp == null) {
-            getLogger().warning("Vault da cai nhung chua co plugin kinh te dang ky Economy!");
+            getLogger().warning("Chua co plugin kinh te dang ky Economy voi Vault!");
             return;
         }
         this.economy = rsp.getProvider();
@@ -147,7 +157,7 @@ public class ShopAndSellPlugin extends JavaPlugin implements Listener {
 
         defaultMultiplier = shopConfig.getDouble("multiplier.default", 1.0);
         itemsPerStep = Math.max(1, shopConfig.getInt("multiplier.items-per-step", 256));
-        upgradeStep = Math.max(0.0, shopConfig.getDouble("multiplier.upgrade-step", 0.02));
+        upgradeStep = Math.max(0.0, shopConfig.getDouble("multiplier.upgrade-step", 0.05));
         maxUpgrade = Math.max(0.0, shopConfig.getDouble("multiplier.max-upgrade", 0.50));
 
         rankMultipliers.clear();
@@ -183,7 +193,6 @@ public class ShopAndSellPlugin extends JavaPlugin implements Listener {
             for (String matKey : sellSec.getKeys(false)) {
                 Material mat = Material.matchMaterial(matKey.toUpperCase(Locale.ROOT));
                 if (mat == null || mat == Material.AIR) continue;
-
                 String rawVal = sellSec.getString(matKey, "");
                 String[] parts = rawVal.split("\\|");
                 try {
@@ -242,8 +251,12 @@ public class ShopAndSellPlugin extends JavaPlugin implements Listener {
         return Math.max(0, Math.min(53, slot));
     }
 
-    private String fmt(double val) {
+    private String fmtPrice(double val) {
         return MONEY_FMT.format(val);
+    }
+
+    private String fmtBalance(double val) {
+        return BAL_FMT.format(val);
     }
 
     private double getRankBaseMultiplier(Player player) {
@@ -289,6 +302,56 @@ public class ShopAndSellPlugin extends JavaPlugin implements Listener {
         return false;
     }
 
+    private ItemStack applyPriceLore(Player player, ItemStack item) {
+        if (item == null || item.getType() == Material.AIR) return item;
+        ItemStack clean = stripPriceLore(item.clone());
+        SellEntry entry = sellPriceLookup.get(clean.getType());
+        if (entry == null || entry.unitPrice() <= 0) return clean;
+
+        double mult = getGroupMultiplier(player, entry.groupId());
+        double total = Math.round(entry.unitPrice() * clean.getAmount() * mult * 100.0) / 100.0;
+
+        ItemMeta meta = clean.getItemMeta();
+        if (meta == null) return clean;
+        List<Component> lore = meta.lore() != null ? new ArrayList<>(meta.lore()) : new ArrayList<>();
+        lore.add(Component.text("giá: $" + fmtPrice(total) + " x" + mult, NamedTextColor.GRAY));
+        meta.lore(lore);
+        meta.getPersistentDataContainer().set(priceLoreKey, PersistentDataType.INTEGER, 1);
+        clean.setItemMeta(meta);
+        return clean;
+    }
+
+    private ItemStack stripPriceLore(ItemStack item) {
+        if (item == null || item.getType() == Material.AIR) return item;
+        ItemMeta meta = item.getItemMeta();
+        if (meta == null) return item;
+
+        Integer lines = meta.getPersistentDataContainer().get(priceLoreKey, PersistentDataType.INTEGER);
+        if (lines != null && lines > 0 && meta.lore() != null && meta.lore().size() >= lines) {
+            List<Component> base = new ArrayList<>(meta.lore().subList(0, meta.lore().size() - lines));
+            meta.lore(base.isEmpty() ? null : base);
+            meta.getPersistentDataContainer().remove(priceLoreKey);
+            item.setItemMeta(meta);
+        }
+        return item;
+    }
+
+    private void refreshPlayerInventoryPrices(Player player) {
+        ItemStack[] contents = player.getInventory().getContents();
+        for (int i = 0; i < contents.length; i++) {
+            contents[i] = applyPriceLore(player, contents[i]);
+        }
+        player.getInventory().setContents(contents);
+    }
+
+    private void cleanPlayerInventoryLore(Player player) {
+        ItemStack[] contents = player.getInventory().getContents();
+        for (int i = 0; i < contents.length; i++) {
+            contents[i] = stripPriceLore(contents[i]);
+        }
+        player.getInventory().setContents(contents);
+    }
+
     private void openMainShop(Player player) {
         Inventory inv = Bukkit.createInventory(player, 54, Component.text(mainTitle, NamedTextColor.DARK_GREEN));
 
@@ -307,6 +370,20 @@ public class ShopAndSellPlugin extends JavaPlugin implements Listener {
             inv.setItem(cat.slot(), icon);
         }
 
+        double bal = getBalance(player);
+        ItemStack topBtn = new ItemStack(Material.GOLD_INGOT, 1);
+        ItemMeta topMeta = topBtn.getItemMeta();
+        if (topMeta != null) {
+            topMeta.displayName(Component.text("TOP PHÚ HỘ (TOP 10)", NamedTextColor.GOLD));
+            topMeta.lore(List.of(
+                    Component.text("SỐ DƯ CỦA BẠN: $" + fmtBalance(bal), NamedTextColor.YELLOW),
+                    Component.text("HẠNG HIỆN TẠI: #1", NamedTextColor.AQUA),
+                    Component.text("- NHẤP ĐỂ XEM 10 NGƯỜI GIÀU NHẤT", NamedTextColor.GRAY)
+            ));
+            topBtn.setItemMeta(topMeta);
+        }
+        inv.setItem(36, topBtn);
+
         double rankMult = getRankBaseMultiplier(player);
         ItemStack sellBtn = new ItemStack(Material.EMERALD_BLOCK, 1);
         ItemMeta sellMeta = sellBtn.getItemMeta();
@@ -314,12 +391,49 @@ public class ShopAndSellPlugin extends JavaPlugin implements Listener {
             sellMeta.displayName(Component.text("MỞ MENU BÁN (/SELL)", NamedTextColor.GREEN));
             sellMeta.lore(List.of(
                     Component.text("HỆ SỐ RANK CƠ BẢN: x" + rankMult, NamedTextColor.AQUA),
-                    Component.text("Số dư: $" + fmt(getBalance(player)), NamedTextColor.YELLOW),
+                    Component.text("Số dư: $" + fmtBalance(bal), NamedTextColor.YELLOW),
                     Component.text("- NHẤP ĐỂ MỞ RƯƠNG BÁN 54 Ô", NamedTextColor.GRAY)
             ));
             sellBtn.setItemMeta(sellMeta);
         }
         inv.setItem(sellButtonSlot, sellBtn);
+
+        player.openInventory(inv);
+    }
+
+    private void openTopRichGui(Player player) {
+        Inventory inv = Bukkit.createInventory(player, 54, Component.text("TOP 10 NGƯỜI GIÀU NHẤT", NamedTextColor.GOLD));
+
+        List<Player> online = new ArrayList<>(Bukkit.getOnlinePlayers());
+        online.sort(Comparator.comparingDouble(this::getBalance).reversed());
+
+        int[] slots = {10, 11, 12, 13, 14, 15, 16, 19, 20, 21};
+        for (int i = 0; i < slots.length; i++) {
+            ItemStack entryItem = new ItemStack(i == 0 ? Material.DIAMOND_BLOCK : Material.GOLD_BLOCK, 1);
+            ItemMeta meta = entryItem.getItemMeta();
+            if (meta != null) {
+                if (i < online.size()) {
+                    Player p = online.get(i);
+                    meta.displayName(Component.text("HẠNG #" + (i + 1) + " - " + p.getName(), NamedTextColor.YELLOW));
+                    meta.lore(List.of(
+                            Component.text("Số dư: $" + fmtBalance(getBalance(p)), NamedTextColor.GREEN)
+                    ));
+                } else {
+                    meta.displayName(Component.text("HẠNG #" + (i + 1) + " - TRỐNG", NamedTextColor.GRAY));
+                    meta.lore(List.of(Component.text("CHƯA CÓ DỮ LIỆU NGƯỜI CHƠI", NamedTextColor.DARK_GRAY)));
+                }
+                entryItem.setItemMeta(meta);
+            }
+            inv.setItem(slots[i], entryItem);
+        }
+
+        ItemStack back = new ItemStack(Material.BARRIER, 1);
+        ItemMeta backMeta = back.getItemMeta();
+        if (backMeta != null) {
+            backMeta.displayName(Component.text("Quay lại Shop chính", NamedTextColor.RED));
+            back.setItemMeta(backMeta);
+        }
+        inv.setItem(49, back);
 
         player.openInventory(inv);
     }
@@ -334,19 +448,16 @@ public class ShopAndSellPlugin extends JavaPlugin implements Listener {
             if (meta != null) {
                 List<Component> lore = new ArrayList<>();
                 if (shopItem.buyPrice() >= 0) {
-                    lore.add(Component.text("Chuột trái: Mua 1 ($" + fmt(shopItem.buyPrice()) + ")", NamedTextColor.GREEN));
-                } else {
-                    lore.add(Component.text("Chuột trái: Không bán", NamedTextColor.RED));
+                    lore.add(Component.text("Giá mua: $" + fmtPrice(shopItem.buyPrice()), NamedTextColor.GREEN));
                 }
                 if (shopItem.sellPrice() >= 0) {
                     SellEntry entry = sellPriceLookup.get(shopItem.material());
                     String grp = entry != null ? entry.groupId() : "khoi";
                     double mult = getGroupMultiplier(player, grp);
                     double finalSell = Math.round(shopItem.sellPrice() * mult * 100.0) / 100.0;
-                    lore.add(Component.text("Chuột phải: Bán 1 ($" + fmt(finalSell) + " | x" + mult + ")", NamedTextColor.GOLD));
-                } else {
-                    lore.add(Component.text("Chuột phải: Không thu mua", NamedTextColor.RED));
+                    lore.add(Component.text("Giá bán: $" + fmtPrice(finalSell) + " (x" + mult + ")", NamedTextColor.GOLD));
                 }
+                lore.add(Component.text("Nhấp để mua/bán số lượng", NamedTextColor.GRAY));
                 meta.lore(lore);
                 stack.setItemMeta(meta);
             }
@@ -371,23 +482,31 @@ public class ShopAndSellPlugin extends JavaPlugin implements Listener {
         player.openInventory(inv);
     }
 
+    private String buildProgressBar(int currentInStep, int totalStep) {
+        double pct = Math.max(0.0, Math.min(100.0, (currentInStep * 100.0) / totalStep));
+        int filled = (int) Math.round((pct / 100.0) * 16.0);
+        return "||||||||||||||||".substring(0, filled) + "||||||||||||||||".substring(filled) + " " + String.format(Locale.US, "%.1f%%", pct);
+    }
+
     private void refreshSellGui(Player player, Inventory inv) {
         UUID uuid = player.getUniqueId();
+        refreshPlayerInventoryPrices(player);
 
         for (SellGroupDef g : sellGroups.values()) {
             double gMult = getGroupMultiplier(player, g.id());
+            double nextMult = Math.round((gMult + upgradeStep) * 100.0) / 100.0;
             int soldCount = getGroupSoldCount(uuid, g.id());
-            int remainder = soldCount % itemsPerStep;
-            int toNext = itemsPerStep - remainder;
+            int inStep = soldCount % itemsPerStep;
 
             ItemStack icon = new ItemStack(g.icon(), 1);
             ItemMeta meta = icon.getItemMeta();
             if (meta != null) {
                 meta.displayName(Component.text(g.name(), NamedTextColor.GOLD));
                 meta.lore(List.of(
-                        Component.text("Hệ số nhóm hiện tại: x" + gMult, NamedTextColor.AQUA),
-                        Component.text("Đã bán tích lũy: " + soldCount + " vật phẩm", NamedTextColor.YELLOW),
-                        Component.text("Còn " + toNext + " món nữa để +" + upgradeStep + "x", NamedTextColor.GRAY)
+                        Component.text("HỆ SỐ TIẾP THEO: x" + nextMult, NamedTextColor.AQUA),
+                        Component.text(buildProgressBar(inStep, itemsPerStep), NamedTextColor.YELLOW),
+                        Component.text("Bán " + g.name().toLowerCase(Locale.ROOT) + " để nâng cấp hệ số bán của bạn", NamedTextColor.GRAY),
+                        Component.text("- NHẤP ĐỂ XEM TIẾN TRÌNH", NamedTextColor.DARK_GRAY)
                 ));
                 icon.setItemMeta(meta);
             }
@@ -396,6 +515,7 @@ public class ShopAndSellPlugin extends JavaPlugin implements Listener {
 
         int totalQty = 0;
         double totalValue = 0.0;
+        double activeMult = getRankBaseMultiplier(player);
         Map<String, Integer> qtyByGroup = new LinkedHashMap<>();
         Map<String, Double> valByGroup = new LinkedHashMap<>();
 
@@ -404,10 +524,14 @@ public class ShopAndSellPlugin extends JavaPlugin implements Listener {
             ItemStack item = inv.getItem(i);
             if (item == null || item.getType() == Material.AIR) continue;
 
-            SellEntry entry = sellPriceLookup.get(item.getType());
+            ItemStack priced = applyPriceLore(player, item);
+            inv.setItem(i, priced);
+
+            SellEntry entry = sellPriceLookup.get(priced.getType());
             if (entry != null && entry.unitPrice() > 0) {
-                int amt = item.getAmount();
+                int amt = priced.getAmount();
                 double gMult = getGroupMultiplier(player, entry.groupId());
+                activeMult = Math.max(activeMult, gMult);
                 double stackVal = entry.unitPrice() * amt * gMult;
 
                 totalQty += amt;
@@ -425,7 +549,7 @@ public class ShopAndSellPlugin extends JavaPlugin implements Listener {
             sellAllMeta.displayName(Component.text("BÁN TẤT CẢ TÚI ĐỒ", NamedTextColor.GOLD));
             sellAllMeta.lore(List.of(
                     Component.text("Tự phân loại & nhân hệ số từng nhóm", NamedTextColor.AQUA),
-                    Component.text("Nhấp để bán sạch đồ có giá trong túi", NamedTextColor.GRAY)
+                    Component.text("Nhấp để bán toàn bộ đồ bán được trong túi", NamedTextColor.GRAY)
             ));
             sellAllBtn.setItemMeta(sellAllMeta);
         }
@@ -434,24 +558,23 @@ public class ShopAndSellPlugin extends JavaPlugin implements Listener {
         ItemStack confirm = new ItemStack(Material.LIME_STAINED_GLASS_PANE, 1);
         ItemMeta meta = confirm.getItemMeta();
         if (meta != null) {
-            meta.displayName(Component.text("SELL ($" + fmt(roundedTotal) + ")", NamedTextColor.GREEN));
+            meta.displayName(Component.text("SELL ($" + fmtPrice(roundedTotal) + ")", NamedTextColor.GREEN));
 
             List<Component> lore = new ArrayList<>();
-            lore.add(Component.text("TỔNG SỐ LƯỢNG: " + totalQty + " vật phẩm", NamedTextColor.AQUA));
-            lore.add(Component.text("TỔNG NHẬN ĐƯỢC: $" + fmt(roundedTotal), NamedTextColor.YELLOW));
+            lore.add(Component.text("SỐ LƯỢNG: " + totalQty + " | HỆ SỐ: x" + activeMult, NamedTextColor.AQUA));
+            lore.add(Component.text("NHẬN ĐƯỢC: $" + fmtPrice(roundedTotal), NamedTextColor.YELLOW));
 
             if (!qtyByGroup.isEmpty()) {
-                lore.add(Component.text("--- Chi tiết phân loại ---", NamedTextColor.DARK_GRAY));
                 for (Map.Entry<String, Integer> e : qtyByGroup.entrySet()) {
                     String gId = e.getKey();
                     SellGroupDef gDef = sellGroups.get(gId);
                     String gLabel = gDef != null ? gDef.name() : gId.toUpperCase(Locale.ROOT);
                     double gMult = getGroupMultiplier(player, gId);
                     double gMoney = Math.round(valByGroup.getOrDefault(gId, 0.0) * 100.0) / 100.0;
-                    lore.add(Component.text(gLabel + ": " + e.getValue() + " món (x" + gMult + ") -> $" + fmt(gMoney), NamedTextColor.GREEN));
+                    lore.add(Component.text(gLabel + ": " + e.getValue() + " (x" + gMult + ") -> $" + fmtPrice(gMoney), NamedTextColor.GREEN));
                 }
             } else {
-                lore.add(Component.text("Đặt vật phẩm vào ô trống để tính giá", NamedTextColor.GRAY));
+                lore.add(Component.text("Đặt đồ vào ô trống để bán", NamedTextColor.GRAY));
             }
 
             meta.lore(lore);
@@ -470,16 +593,17 @@ public class ShopAndSellPlugin extends JavaPlugin implements Listener {
             ItemStack item = inv.getItem(i);
             if (item == null || item.getType() == Material.AIR) continue;
 
-            SellEntry entry = sellPriceLookup.get(item.getType());
+            ItemStack clean = stripPriceLore(item.clone());
+            SellEntry entry = sellPriceLookup.get(clean.getType());
             if (entry != null && entry.unitPrice() > 0) {
-                int amt = item.getAmount();
+                int amt = clean.getAmount();
                 double gMult = getGroupMultiplier(player, entry.groupId());
                 totalEarned += entry.unitPrice() * amt * gMult;
                 totalSoldItems += amt;
                 soldByGroup.merge(entry.groupId(), amt, Integer::sum);
                 inv.setItem(i, null);
             } else {
-                returnItemToPlayer(player, item);
+                returnItemToPlayer(player, clean);
                 inv.setItem(i, null);
             }
         }
@@ -497,14 +621,17 @@ public class ShopAndSellPlugin extends JavaPlugin implements Listener {
             ItemStack item = contents[i];
             if (item == null || item.getType() == Material.AIR) continue;
 
-            SellEntry entry = sellPriceLookup.get(item.getType());
+            ItemStack clean = stripPriceLore(item.clone());
+            SellEntry entry = sellPriceLookup.get(clean.getType());
             if (entry != null && entry.unitPrice() > 0) {
-                int amt = item.getAmount();
+                int amt = clean.getAmount();
                 double gMult = getGroupMultiplier(player, entry.groupId());
                 totalEarned += entry.unitPrice() * amt * gMult;
                 totalSoldItems += amt;
                 soldByGroup.merge(entry.groupId(), amt, Integer::sum);
                 contents[i] = null;
+            } else {
+                contents[i] = clean;
             }
         }
         player.getInventory().setStorageContents(contents);
@@ -517,6 +644,7 @@ public class ShopAndSellPlugin extends JavaPlugin implements Listener {
             player.sendMessage(Component.text(msgNoSellable, NamedTextColor.RED));
             if (closeAfter) {
                 sellingPlayers.remove(player.getUniqueId());
+                cleanPlayerInventoryLore(player);
                 player.closeInventory();
             }
             return;
@@ -525,23 +653,32 @@ public class ShopAndSellPlugin extends JavaPlugin implements Listener {
         double earned = Math.round(rawEarned * 100.0) / 100.0;
         depositBalance(player, earned);
         recordGroupSales(player.getUniqueId(), soldByGroup);
+        refreshPlayerInventoryPrices(player);
 
         player.sendMessage(Component.text(
-                "Đã bán " + totalSoldItems + " vật phẩm, nhận $" + fmt(earned) + "!",
+                "Đã bán " + totalSoldItems + " vật phẩm, nhận $" + fmtPrice(earned) + "!",
                 NamedTextColor.GOLD
         ));
 
         if (closeAfter) {
             sellingPlayers.remove(player.getUniqueId());
+            cleanPlayerInventoryLore(player);
             player.closeInventory();
         }
     }
 
     private void returnItemToPlayer(Player player, ItemStack item) {
-        Map<Integer, ItemStack> leftover = player.getInventory().addItem(item.clone());
+        ItemStack clean = stripPriceLore(item.clone());
+        Map<Integer, ItemStack> leftover = player.getInventory().addItem(clean);
         for (ItemStack drop : leftover.values()) {
             player.getWorld().dropItemNaturally(player.getLocation(), drop);
         }
+    }
+
+    @EventHandler
+    public void onInventoryOpen(InventoryOpenEvent event) {
+        if (!(event.getPlayer() instanceof Player player)) return;
+        refreshPlayerInventoryPrices(player);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
@@ -555,16 +692,27 @@ public class ShopAndSellPlugin extends JavaPlugin implements Listener {
             ItemStack clicked = event.getCurrentItem();
             if (clicked == null || clicked.getType() == Material.AIR) return;
 
+            if (event.getRawSlot() == 36) {
+                openTopRichGui(player);
+                return;
+            }
             if (event.getRawSlot() == sellButtonSlot) {
                 openSellGui(player);
                 return;
             }
-
             for (ShopCategory cat : categories.values()) {
                 if (cat.slot() == event.getRawSlot()) {
                     openCategoryShop(player, cat);
                     return;
                 }
+            }
+            return;
+        }
+
+        if (viewTitle.equals("TOP 10 NGƯỜI GIÀU NHẤT")) {
+            event.setCancelled(true);
+            if (event.getRawSlot() == 49) {
+                openMainShop(player);
             }
             return;
         }
@@ -587,36 +735,34 @@ public class ShopAndSellPlugin extends JavaPlugin implements Listener {
                     .orElse(null);
             if (matchedItem == null) return;
 
+            int qty = event.isShiftClick() ? 64 : 1;
             if (event.isLeftClick()) {
-                if (matchedItem.buyPrice() < 0) {
-                    player.sendMessage(Component.text("Vật phẩm này không hỗ trợ mua!", NamedTextColor.RED));
+                if (matchedItem.buyPrice() < 0) return;
+                double cost = Math.round(matchedItem.buyPrice() * qty * 100.0) / 100.0;
+                if (!withdrawBalance(player, cost)) {
+                    player.sendMessage(Component.text("Không đủ tiền! Số dư: $" + fmtBalance(getBalance(player)), NamedTextColor.RED));
                     return;
                 }
-                if (!withdrawBalance(player, matchedItem.buyPrice())) {
-                    player.sendMessage(Component.text("Không đủ tiền! Số dư: $" + fmt(getBalance(player)), NamedTextColor.RED));
-                    return;
-                }
-                player.getInventory().addItem(new ItemStack(matchedItem.material(), 1));
-                player.sendMessage(Component.text("Đã mua 1 " + matchedItem.material().name() + " (-$" + fmt(matchedItem.buyPrice()) + ")", NamedTextColor.GREEN));
+                player.getInventory().addItem(new ItemStack(matchedItem.material(), qty));
+                refreshPlayerInventoryPrices(player);
+                player.sendMessage(Component.text("Đã mua " + qty + " " + matchedItem.material().name() + " (-$" + fmtPrice(cost) + ")", NamedTextColor.GREEN));
             } else if (event.isRightClick()) {
-                if (matchedItem.sellPrice() < 0) {
-                    player.sendMessage(Component.text("Vật phẩm này không hỗ trợ bán!", NamedTextColor.RED));
-                    return;
-                }
-                ItemStack target = new ItemStack(matchedItem.material(), 1);
-                if (!player.getInventory().containsAtLeast(target, 1)) {
-                    player.sendMessage(Component.text("Bạn không có vật phẩm này trong túi để bán!", NamedTextColor.RED));
+                if (matchedItem.sellPrice() < 0) return;
+                ItemStack check = new ItemStack(matchedItem.material(), qty);
+                if (!player.getInventory().containsAtLeast(check, qty)) {
+                    player.sendMessage(Component.text("Bạn không đủ vật phẩm trong túi để bán!", NamedTextColor.RED));
                     return;
                 }
                 SellEntry entry = sellPriceLookup.get(matchedItem.material());
                 String grp = entry != null ? entry.groupId() : "khoi";
                 double mult = getGroupMultiplier(player, grp);
-                double finalSell = Math.round(matchedItem.sellPrice() * mult * 100.0) / 100.0;
+                double finalSell = Math.round(matchedItem.sellPrice() * qty * mult * 100.0) / 100.0;
 
-                player.getInventory().removeItem(target);
+                player.getInventory().removeItem(check);
                 depositBalance(player, finalSell);
-                recordGroupSales(player.getUniqueId(), Map.of(grp, 1));
-                player.sendMessage(Component.text("Đã bán 1 " + matchedItem.material().name() + " (+$" + fmt(finalSell) + " | x" + mult + ")", NamedTextColor.GOLD));
+                recordGroupSales(player.getUniqueId(), Map.of(grp, qty));
+                refreshPlayerInventoryPrices(player);
+                player.sendMessage(Component.text("Đã bán " + qty + " " + matchedItem.material().name() + " (+$" + fmtPrice(finalSell) + " | x" + mult + ")", NamedTextColor.GOLD));
             }
             return;
         }
@@ -667,12 +813,8 @@ public class ShopAndSellPlugin extends JavaPlugin implements Listener {
     @EventHandler
     public void onInventoryClose(InventoryCloseEvent event) {
         if (!(event.getPlayer() instanceof Player player)) return;
-
-        String closedTitle = PlainTextComponentSerializer.plainText().serialize(event.getView().title());
-        ShopCategory closedCategory = openCategoryMap.get(player.getUniqueId());
-        if (closedCategory != null && closedTitle.equals("Shop - " + closedCategory.name())) {
-            openCategoryMap.remove(player.getUniqueId());
-        }
+        openCategoryMap.remove(player.getUniqueId());
+        cleanPlayerInventoryLore(player);
 
         if (!sellingPlayers.remove(player.getUniqueId())) return;
 
