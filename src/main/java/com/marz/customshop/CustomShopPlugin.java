@@ -9,20 +9,17 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 public class CustomShopPlugin extends JavaPlugin {
 
-    private EconomyHook economyHook;
-    private ShopConfigManager configManager;
-    private ShopGuiManager guiManager;
-
     @Override
     public void onEnable() {
         saveDefaultConfig();
-        this.economyHook = new EconomyHook(this);
-        this.economyHook.hook();
 
-        this.configManager = new ShopConfigManager(this);
-        this.configManager.load();
+        EconomyHook economyHook = new EconomyHook(this);
+        economyHook.hook();
 
-        this.guiManager = new ShopGuiManager(configManager, economyHook);
+        ShopConfigManager configManager = new ShopConfigManager(this);
+        configManager.load();
+
+        ShopGuiManager guiManager = new ShopGuiManager(configManager, economyHook);
 
         ShopCommand cmd = new ShopCommand(configManager, guiManager);
         if (getCommand("shop") != null) getCommand("shop").setExecutor(cmd);
