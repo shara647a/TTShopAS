@@ -12,6 +12,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 
@@ -27,29 +28,56 @@ import java.util.UUID;
 
 public class ShopGuiManager {
 
+    public enum MenuType {
+        MAIN,
+        TOP,
+        CATEGORY,
+        SELL
+    }
+
+    public static class ShopHolder implements InventoryHolder {
+        private final MenuType type;
+        private final ShopCategory category;
+        private Inventory inventory;
+
+        public ShopHolder(MenuType type, ShopCategory category) {
+            this.type = type;
+            this.category = category;
+        }
+
+        public MenuType getType() {
+            return type;
+        }
+
+        public ShopCategory getCategory() {
+            return category;
+        }
+
+        public void setInventory(Inventory inventory) {
+            this.inventory = inventory;
+        }
+
+        @Override
+        public Inventory getInventory() {
+            return inventory;
+        }
+    }
+
     private static final DecimalFormat PRICE_FMT = new DecimalFormat("0.##");
     private static final DecimalFormat BAL_FMT = new DecimalFormat("#,##0.##");
 
     private final ShopConfigManager config;
     private final EconomyHook economy;
 
-    private final Map<UUID, ShopCategory> openCategories = new HashMap<>();
-
     public ShopGuiManager(ShopConfigManager config, EconomyHook economy) {
         this.config = config;
         this.economy = economy;
     }
 
-    public void clearPlayerState(UUID uuid) {
-        openCategories.remove(uuid);
-    }
-
-    public ShopCategory getOpenCategory(UUID uuid) {
-        return openCategories.get(uuid);
-    }
-
     public void openMainShop(Player player) {
-        Inventory inv = Bukkit.createInventory(player, 54, Component.text(config.getMainTitle(), NamedTextColor.DARK_GREEN));
+        ShopHolder holder = new ShopHolder(MenuType.MAIN, null);
+        Inventory inv = Bukkit.createInventory(holder, 54, Component.text(config.getMainTitle(), NamedTextColor.DARK_GREEN));
+        holder.setInventory(inv);
 
         for (ShopCategory cat : config.getCategories().values()) {
             ItemStack item = new ItemStack(cat.icon(), 1);
@@ -96,7 +124,9 @@ public class ShopGuiManager {
     }
 
     public void openTopGui(Player player) {
-        Inventory inv = Bukkit.createInventory(player, 54, Component.text(config.getTopTitle(), NamedTextColor.GOLD));
+        ShopHolder holder = new ShopHolder(MenuType.TOP, null);
+        Inventory inv = Bukkit.createInventory(holder, 54, Component.text(config.getTopTitle(), NamedTextColor.GOLD));
+        holder.setInventory(inv);
 
         List<Player> players = new ArrayList<>(Bukkit.getOnlinePlayers());
         players.sort(Comparator.comparingDouble(economy::getBalance).reversed());
@@ -131,8 +161,9 @@ public class ShopGuiManager {
     }
 
     public void openCategory(Player player, ShopCategory category) {
-        openCategories.put(player.getUniqueId(), category);
-        Inventory inv = Bukkit.createInventory(player, 54, Component.text("Shop - " + category.name(), NamedTextColor.GOLD));
+        ShopHolder holder = new ShopHolder(MenuType.CATEGORY, category);
+        Inventory inv = Bukkit.createInventory(holder, 54, Component.text("Shop - " + category.name(), NamedTextColor.GOLD));
+        holder.setInventory(inv);
 
         for (ShopItem si : category.items()) {
             ItemStack stack = new ItemStack(si.material(), 1);
@@ -168,7 +199,9 @@ public class ShopGuiManager {
     }
 
     public void openSellGui(Player player) {
-        Inventory inv = Bukkit.createInventory(player, 54, Component.text(config.getSellTitle(), NamedTextColor.DARK_AQUA));
+        ShopHolder holder = new ShopHolder(MenuType.SELL, null);
+        Inventory inv = Bukkit.createInventory(holder, 54, Component.text(config.getSellTitle(), NamedTextColor.DARK_AQUA));
+        holder.setInventory(inv);
         refreshSellGui(player, inv);
         player.openInventory(inv);
     }
