@@ -1,0 +1,108 @@
+settings:
+  main-title: "Cửa Hàng (SHOP)"
+  sell-title: "ĐẶT VẬT PHẨM VÀO ĐÂY ĐỂ BÁN"
+  top-title: "TOP 10 NGƯỜI GIÀU NHẤT"
+  top-slot: 36
+  sell-button-slot: 49
+  confirm-sell-slot: 53
+  msg-no-sellable: "[SHOP] Không có đồ bán được."
+
+multiplier:
+  default: 1.0
+  items-per-step: 256
+  upgrade-step: 0.05
+  max-upgrade: 0.50
+  ranks:
+    vip: 1.15
+    mvp: 1.30
+    legend: 1.50
+
+sell-groups:
+  khoi:
+    slot: 46
+    icon: GRASS_BLOCK
+    name: "KHỐI"
+  quang:
+    slot: 47
+    icon: RAW_GOLD
+    name: "QUẶNG"
+  ca:
+    slot: 48
+    icon: COD
+    name: "CÁ"
+
+# Dinh dang: "gia_ban_1_don_vi | nhom" (sell luon < 50% buy de chong lam phat/craft nguoc)
+sell-prices:
+  DIRT: "0.50 | khoi"
+  COBBLESTONE: "1.00 | khoi"
+  STONE: "2.00 | khoi"
+  OAK_LOG: "3.00 | khoi"
+  BONE_BLOCK: "20.00 | khoi"
+  BONE_MEAL: "2.00 | khoi"
+  RAW_GOLD: "11.00 | quang"
+  GOLD_INGOT: "15.00 | quang"
+  IRON_INGOT: "10.00 | quang"
+  DIAMOND: "50.00 | quang"
+  COD: "5.00 | ca"
+  SALMON: "7.00 | ca"
+  TROPICAL_FISH: "12.00 | ca"
+
+categories:
+  tien-ich:
+    slot: 10
+    icon: BLAZE_POWDER
+    name: "Tiện Ích"
+    lore:
+      - "Nhấp để mở danh mục"
+    items:
+      exp_bottle:
+        slot: 10
+        material: EXPERIENCE_BOTTLE
+        buy: 100.0
+        sell: 15.0
+      ender_pearl:
+        slot: 11
+        material: ENDER_PEARL
+        buy: 120.0
+        sell: 25.0
+
+  cong-cu:
+    slot: 12
+    icon: IRON_AXE
+    name: "Công Cụ"
+    lore:
+      - "Nhấp để mở danh mục"
+    items:
+      iron_pickaxe:
+        slot: 10
+        material: IRON_PICKAXE
+        buy: 140.0
+        sell: 30.0
+      diamond_pickaxe:
+        slot: 11
+        material: DIAMOND_PICKAXE
+        buy: 650.0
+        sell: 130.0
+
+  khoi-xay-dung:
+    slot: 14
+    icon: BRICKS
+    name: "Khối Xây Dựng"
+    lore:
+      - "Nhấp để mở danh mục"
+    items:
+      dirt:
+        slot: 10
+        material: DIRT
+        buy: 2.0
+        sell: 0.5
+      cobblestone:
+        slot: 11
+        material: COBBLESTONE
+        buy: 4.0
+        sell: 1.0
+      bone_block:
+        slot: 12
+        material: BONE_BLOCK
+        buy: 90.0
+        sell: 20.0
