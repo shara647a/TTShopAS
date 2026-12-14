@@ -6,7 +6,7 @@ import com.marz.customshop.config.ShopConfigManager.SellEntry;
 import com.marz.customshop.config.ShopConfigManager.ShopCategory;
 import com.marz.customshop.config.ShopConfigManager.ShopItem;
 import com.marz.customshop.gui.ShopGuiManager;
-import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import com.marz.customshop.gui.ShopGuiManager.ShopHolder;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
@@ -36,52 +36,72 @@ public class ShopListener implements Listener {
         this.gui = gui;
     }
 
-    @EventHandler(priority = EventPriority.HIGHEST)
+    private ShopHolder getHolder(Inventory inv) {
+        if (inv != null && inv.getHolder() instanceof ShopHolder holder) {
+            return holder;
+        }
+        return null;
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onClick(InventoryClickEvent event) {
         if (!(event.getWhoClicked() instanceof Player player)) return;
-        String title = PlainTextComponentSerializer.plainText().serialize(event.getView().title());
 
-        if (title.equals(config.getMainTitle())) {
+        ShopHolder topHolder = getHolder(event.getView().getTopInventory());
+        if (topHolder == null) return;
+
+        if (topHolder.getType() == ShopGuiManager.MenuType.MAIN) {
             event.setCancelled(true);
+            player.setItemOnCursor(null);
+            if (event.getClickedInventory() == null || !event.getClickedInventory().equals(event.getView().getTopInventory())) {
+                return;
+            }
             ItemStack clicked = event.getCurrentItem();
             if (clicked == null || clicked.getType() == Material.AIR) return;
 
-            if (event.getRawSlot() == config.getTopSlot()) {
-                gui.openTopGui(player);
+            int slot = event.getRawSlot();
+            if (slot == config.getTopSlot()) {
+                Bukkit.getScheduler().runTask(plugin, () -> gui.openTopGui(player));
                 return;
             }
-            if (event.getRawSlot() == config.getSellButtonSlot()) {
-                gui.openSellGui(player);
+            if (slot == config.getSellButtonSlot()) {
+                Bukkit.getScheduler().runTask(plugin, () -> gui.openSellGui(player));
                 return;
             }
             for (ShopCategory cat : config.getCategories().values()) {
-                if (cat.slot() == event.getRawSlot()) {
-                    gui.openCategory(player, cat);
+                if (cat.slot() == slot) {
+                    Bukkit.getScheduler().runTask(plugin, () -> gui.openCategory(player, cat));
                     return;
                 }
             }
             return;
         }
 
-        if (title.equals(config.getTopTitle())) {
+        if (topHolder.getType() == ShopGuiManager.MenuType.TOP) {
             event.setCancelled(true);
-            if (event.getRawSlot() == 49) {
-                gui.openMainShop(player);
+            player.setItemOnCursor(null);
+            if (event.getClickedInventory() != null && event.getClickedInventory().equals(event.getView().getTopInventory()) && event.getRawSlot() == 49) {
+                Bukkit.getScheduler().runTask(plugin, () -> gui.openMainShop(player));
             }
             return;
         }
 
-        ShopCategory openCat = gui.getOpenCategory(player.getUniqueId());
-        if (openCat != null && title.equals("Shop - " + openCat.name())) {
+        if (topHolder.getType() == ShopGuiManager.MenuType.CATEGORY) {
             event.setCancelled(true);
+            player.setItemOnCursor(null);
+            if (event.getClickedInventory() == null || !event.getClickedInventory().equals(event.getView().getTopInventory())) {
+                return;
+            }
             ItemStack clicked = event.getCurrentItem();
             if (clicked == null || clicked.getType() == Material.AIR) return;
 
-            if (event.getRawSlot() == 49 && clicked.getType() == Material.BARRIER) {
-                gui.clearPlayerState(player.getUniqueId());
-                gui.openMainShop(player);
+            if (event.getRawSlot() == 49) {
+                Bukkit.getScheduler().runTask(plugin, () -> gui.openMainShop(player));
                 return;
             }
+
+            ShopCategory openCat = topHolder.getCategory();
+            if (openCat == null) return;
 
             ShopItem item = openCat.items().stream()
                     .filter(it -> it.slot() == event.getRawSlot())
@@ -110,31 +130,39 @@ public class ShopListener implements Listener {
             return;
         }
 
-        if (title.equals(config.getSellTitle())) {
+        if (topHolder.getType() == ShopGuiManager.MenuType.SELL) {
             Inventory top = event.getView().getTopInventory();
             boolean clickedTop = event.getClickedInventory() != null && event.getClickedInventory().equals(top);
 
             if (clickedTop && config.isSellControlSlot(event.getSlot())) {
                 event.setCancelled(true);
+                player.setItemOnCursor(null);
                 if (event.getSlot() == config.getConfirmSellSlot()) {
-                    gui.executeGuiSale(player, top);
+                    Bukkit.getScheduler().runTask(plugin, () -> gui.executeGuiSale(player, top));
                 }
                 return;
             }
 
             Bukkit.getScheduler().runTask(plugin, () -> {
-                if (player.isOnline() && PlainTextComponentSerializer.plainText().serialize(player.getOpenInventory().title()).equals(config.getSellTitle())) {
+                if (player.isOnline() && getHolder(player.getOpenInventory().getTopInventory()) != null
+                        && getHolder(player.getOpenInventory().getTopInventory()).getType() == ShopGuiManager.MenuType.SELL) {
                     gui.refreshSellGui(player, top);
                 }
             });
         }
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.HIGHEST)
     public void onDrag(InventoryDragEvent event) {
         if (!(event.getWhoClicked() instanceof Player player)) return;
-        String title = PlainTextComponentSerializer.plainText().serialize(event.getView().title());
-        if (!title.equals(config.getSellTitle())) return;
+        ShopHolder topHolder = getHolder(event.getView().getTopInventory());
+        if (topHolder == null) return;
+
+        if (topHolder.getType() != ShopGuiManager.MenuType.SELL) {
+            event.setCancelled(true);
+            player.setItemOnCursor(null);
+            return;
+        }
 
         for (int slot : event.getRawSlots()) {
             if (slot < 54 && config.isSellControlSlot(slot)) {
@@ -145,7 +173,8 @@ public class ShopListener implements Listener {
 
         Inventory top = event.getView().getTopInventory();
         Bukkit.getScheduler().runTask(plugin, () -> {
-            if (player.isOnline()) {
+            if (player.isOnline() && getHolder(player.getOpenInventory().getTopInventory()) != null
+                    && getHolder(player.getOpenInventory().getTopInventory()).getType() == ShopGuiManager.MenuType.SELL) {
                 gui.refreshSellGui(player, top);
             }
         });
@@ -154,10 +183,8 @@ public class ShopListener implements Listener {
     @EventHandler
     public void onClose(InventoryCloseEvent event) {
         if (!(event.getPlayer() instanceof Player player)) return;
-        gui.clearPlayerState(player.getUniqueId());
-
-        String title = PlainTextComponentSerializer.plainText().serialize(event.getView().title());
-        if (!title.equals(config.getSellTitle())) return;
+        ShopHolder closedHolder = getHolder(event.getInventory());
+        if (closedHolder == null || closedHolder.getType() != ShopGuiManager.MenuType.SELL) return;
 
         Inventory top = event.getInventory();
         for (int i = 0; i < top.getSize(); i++) {
