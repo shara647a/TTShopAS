@@ -1,1 +1,12 @@
-
+name: CustomShop
+main: com.marz.customshop.CustomShopPlugin
+version: 1.0.0
+api-version: '26.2'
+softdepend: [Vault]
+commands:
+  shop:
+    description: Mo giao dien cua hang
+    usage: /shop [reload]
+  sell:
+    description: Mo giao dien ban vat pham
+    usage: /sell [all]
